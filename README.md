@@ -88,6 +88,7 @@ bun run check:pages  # can-ui ⌘K 页面表里 exam 的每一条都有路由
 | `/sit/<slug>`         | 考场。`?token=` 指向一张已经抽好的卷子                        |
 | `/admin`              | 题库管理：卷子清单（教员及以上）                              |
 | `/admin/<id>`         | 一份卷子的题目（**这一页显示正确答案**）                      |
+| `/results/<id>`       | 一份已交卷的逐题得分、判定与所选答案                          |
 
 ## 第一次上线
 
@@ -99,8 +100,8 @@ export DATABASE_URL='mysql://…'
 bunx prisma db push --schema prisma/schema.prisma   # 四张新表
 go run ./cmd/seed-exam                              # 把入网测试灌进题库
 
-# 回到这里
-kubectl apply -f deploy/k8s.yaml
+# 回到这里：push 到 main，CI 自己部署（不要手工 kubectl apply）
+git push origin main
 ```
 
 跳过 `seed-exam` 站点也起得来，只是一场考试都列不出来 —— 题库是空的。
