@@ -175,9 +175,11 @@ layout 里记着题号，题上的图删掉了那张卷子就成了半张。孤�
 
 上游一份卷子要同时过两道门（细节在 can-api 的 `internal/exam/authority.go`）：
 
-- **Division。** `examPaper.region` 用的是 `division.region` 那套编码。教员能改
-  自己挂着 active `instructor` 行的那些 division 的卷子。**0 是「全网」不是「没
-  填」** —— 入网测试在 0 上，只有 SUP/ADM 能碰。
+- **Division。** `examPaper.region` 用的是 `division.region` 那套编码。active
+  `instructor` 行能改该 division 不带 `promoteTo` 的卷子；active `director` 行
+  还能改带 `promoteTo` 的。两种行都要 rating ≥ 8 才进得来（路由上的
+  `WithSuper`）。**0 是「全网」不是「没填」** —— 入网测试在 0 上，只有 SUP/ADM
+  能碰。
 - **等级。** 一份卷子不能被「它可能提升到其自身等级或更高」的人**管理** —— 注意
   是管理，不只是「不能把 promoteTo 设成那个值」。能改一份授予 I3 的卷子的**题
   目**，就能把它改简单然后自己去考；只卡 promoteTo 那个字段的话，这扇门还开着，

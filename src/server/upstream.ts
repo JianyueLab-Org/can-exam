@@ -14,8 +14,9 @@ import { SESSION_COOKIE, apiOrigin } from "./config";
  *
  * 2. **考试的答案永远不经过浏览器能看到的地方。** 抽好的卷子是 can-api 去掉
  *    答案之后的那一份，管理端的题目**带答案**，所以那一组转发全部只在
- *    `/api/admin/*` 下、且由 can-api 的 WithSup 守着。这里不做鉴权判断，一次
- *    都不做：鉴权全在上游，这边照抄它的状态码。
+ *    `/api/v1/admin/*` 下、且由 can-api 守着：路由上的 `WithSuper`（rating 8 及
+ *    以上），加上每个 handler 里按分部判的 `exam.Authority`。这里不做鉴权判断，
+ *    一次都不做：鉴权全在上游，这边照抄它的状态码。
  *
  * 3. **只有一处拼 URL、一处转发 cookie、一处处理超时。** 之前三个卫星站点各
  *    自抄了四五遍，改一处就漏一处。
