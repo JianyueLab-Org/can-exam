@@ -67,8 +67,7 @@ const props = defineProps<{
   authority: BankAuthority | null;
   /**
    * 服务端读不到卷子清单：没登录、rating 不够、或者 rating 够了但在任何
-   * division 里都没有 active 的 instructor 行。最后那一种是这次改动新长出来
-   * 的，也是最容易让人困惑的一种 —— 所以它有自己的一句话。
+   * division 里都没有 active 的 instructor 或 director 行。
    */
   forbidden: boolean;
 }>();
