@@ -129,8 +129,8 @@ Pod 终止宽限期为 30 秒；排空超时以非零状态退出。
 
 Each deployment first calls the local `check.yml` in the same run.
 Lint, build, and page checks must pass before deployment starts.
-Checks use Bun `1.4.2` and only the automatic `GITHUB_TOKEN`; no production secrets are forwarded.
-The shared deployment workflow is pinned to `f88d7b04291aa9076f26949fa35bb04a6baa9cc1` and uses Bun `1.4.2`.
+Checks use Bun `1.4.5` and only the automatic `GITHUB_TOKEN`; no production secrets are forwarded.
+The shared deployment workflow is pinned to `f88d7b04291aa9076f26949fa35bb04a6baa9cc1` and uses Bun `1.4.5`.
 Only `KUBECONFIG_B64` and `GHCR_PULL_TOKEN` are explicitly forwarded to deployment.
 
 ## 和 can-web 的关系
