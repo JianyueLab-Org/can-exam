@@ -6,7 +6,7 @@ import { LIMITS, clientIp, enforce } from "@/server/rateLimit";
 import { callApi, relay } from "@/server/upstream";
 
 /**
- * 题库配图上传。body 就是图片本身，不是 multipart。
+ * 题库配图的上传和永久删除。上传的 body 就是图片本身，不是 multipart。
  *
  * 这条路和这个仓库里其他每一条一样，**一次判断都不做**：谁能上传、什么格式算
  * 图片、多大算太大，全在 can-api 里判，这边只把字节转过去、把状态码抄回来。这
@@ -22,13 +22,12 @@ import { callApi, relay } from "@/server/upstream";
 const UPSTREAM_PATH = "/api/v1/super/exam/images";
 
 /**
- * 这一条比别的等得久。
+ * 上传和删除都比别的等得久。
  *
- * `upstream.ts` 的 8 秒是按「最慢也只是一张几十道题的卷子」定的；这里是一张最大
- * 4MB 的图，先进 can-api 再进 R2，两跳。8 秒会把上传大图这件事变成随机失败，而
- * 失败的代价是重传一遍那 4MB。
+ * can-api 访问 R2 最多用 30 秒，而且浏览器走了也会做完。这里要比它长，否则一次
+ * 成功会被报成失败。
  */
-const UPLOAD_TIMEOUT_MS = 30_000;
+const IMAGE_TIMEOUT_MS = 35_000;
 
 /**
  * 本站先挡一次大小。
@@ -41,6 +40,22 @@ const MAX_BYTES = 4 * 1024 * 1024;
 
 /** 上限的说法。和 `server/body.ts` 的默认那句不一样，因为这条路上的人在传图。 */
 const TOO_LARGE = "图片太大了，上限是 4 MB。";
+
+/** 永久删除一张图。只转发 `key`；键合不合法、图还有没有题在用，都由上游判。 */
+export const DELETE = async (context: APIContext) => {
+  if (crossOrigin(context)) return forbidden();
+
+  const limited = enforce([[`admin:ip:${clientIp(context)}`, LIMITS.admin]]);
+  if (limited) return limited;
+
+  const key = encodeURIComponent(context.url.searchParams.get("key") ?? "");
+  return relay(
+    await callApi(context, `${UPSTREAM_PATH}?key=${key}`, {
+      method: "DELETE",
+      timeoutMs: IMAGE_TIMEOUT_MS,
+    }),
+  );
+};
 
 export const POST = async (context: APIContext) => {
   if (crossOrigin(context)) return forbidden();
@@ -72,7 +87,7 @@ export const POST = async (context: APIContext) => {
       contentType:
         context.request.headers.get("content-type") ??
         "application/octet-stream",
-      timeoutMs: UPLOAD_TIMEOUT_MS,
+      timeoutMs: IMAGE_TIMEOUT_MS,
     }),
   );
 };

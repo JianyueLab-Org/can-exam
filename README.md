@@ -27,8 +27,8 @@ Astro SSR + Vue 岛屿 + Tailwind v4，和 can-dev、can-radar 同一套。
 - **Question results.** The dedicated `/results/<id>` page shows each question’s score, verdict, and the candidate’s selected answers. Submission and history link to it. Older records may have no details.
 - **没有答案。** 发下来的卷子是 can-api 去掉答案之后的那一份。判卷也在那边。
 - **没有图床凭据。** 题目配图存在 Cloudflare R2 上，读走 `cdn.ceruleanavi.net`。上
-  传那一下是转发给 can-api 的，R2 的密钥只在它那边 —— 和这个站点不碰数据库是同
-  一条规矩。
+  传和永久删除都转发给 can-api，R2 的密钥只在它那边 —— 和这个站点不碰数据库是同
+  一条规矩。位置等元数据由 can-api 在上传时去掉。
 
 ## 多选题怎么算分
 
