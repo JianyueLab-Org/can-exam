@@ -77,8 +77,10 @@ import { api, type ApiError } from "@/lib/exams";
 import { createTranslator } from "@/lib/i18n";
 import {
   deletableKeys,
+  deletedImageKey,
   deleteImages,
   deletionPlan,
+  deletionUnconfirmed,
   imageKey,
   type DeletionPlan,
   type FailedDeletion,
@@ -405,6 +407,13 @@ const retries = ref(0);
 const undeletedReasons = computed(() => [
   ...new Set(undeleted.value.map((item) => describeImage(item.error))),
 ]);
+const undeletedTitle = computed(() =>
+  t(
+    undeleted.value.some((item) => deletionUnconfirmed(item.error))
+      ? "admin.questions.savedImageUnconfirmed"
+      : "admin.questions.savedImageKept",
+  ),
+);
 /** 保存后焦点回到的地方，重试成功时还给它。 */
 let savedFocus: HTMLElement | null = null;
 
@@ -489,10 +498,10 @@ async function retryUndeleted() {
 function describeImage(err: unknown): string {
   const { error: code, message } = (err ?? {}) as Partial<ApiError>;
   if (code === "image_in_use") return t("admin.questions.imageInUse");
-  // 没有错误码的是网络异常，它的 message 是浏览器的英文。
-  return code && message
-    ? describe(err)
-    : t("admin.questions.imageDeleteFailed");
+  if (deletionUnconfirmed(err)) {
+    return t("admin.questions.imageDeleteUnconfirmed");
+  }
+  return message ? describe(err) : t("admin.questions.imageDeleteFailed");
 }
 
 const draftIssue = computed(() => {
@@ -692,6 +701,8 @@ function describe(err: unknown): string {
   if (code && ["wrong_region", "grant_too_high", "forbidden"].includes(code)) {
     return t(`admin.errors.${code}`);
   }
+  const goneKey = deletedImageKey(err, editorOpen.value);
+  if (goneKey) return t(goneKey);
   if (code === "not_found") return t("admin.errors.gone");
   return message || t("frame.error");
 }
@@ -780,7 +791,7 @@ watch(editorOpen, (open) => {
         <AlertBox
           :key="retries"
           variant="danger"
-          :title="t('admin.questions.savedImageKept')"
+          :title="undeletedTitle"
           dismissible
           :messages="{ dismiss: t('frame.dismiss') }"
           @dismiss="undeleted = []"

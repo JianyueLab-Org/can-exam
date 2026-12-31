@@ -293,6 +293,10 @@
       "imageDeleteFailed": "The image could not be deleted.",
       "imageInUse": "Another question or option still uses this image, so it was not deleted.",
       "savedImageDeleted": "Saved, and the image was deleted",
+      "imageDeleteUnconfirmed": "Could not confirm that the image was deleted. You can safely try again.",
+      "savedImageUnconfirmed": "The question was saved, but the image deletion could not be confirmed",
+      "imageGone": "An image on this question has been permanently deleted. Remove it or upload it again, then save.",
+      "imageGoneList": "An image on this question has been permanently deleted. Edit the question, remove the image or upload it again, and save; then try this again.",
       "savedImageKept": "The question was saved, but the image was not deleted",
       "figureAlt": "Question figure"
     },

@@ -22,13 +22,12 @@ import { callApi, relay } from "@/server/upstream";
 const UPSTREAM_PATH = "/api/v1/super/exam/images";
 
 /**
- * 这一条比别的等得久。
+ * 上传和删除都比别的等得久。
  *
- * `upstream.ts` 的 8 秒是按「最慢也只是一张几十道题的卷子」定的；这里是一张最大
- * 4MB 的图，先进 can-api 再进 R2，两跳。8 秒会把上传大图这件事变成随机失败，而
- * 失败的代价是重传一遍那 4MB。
+ * can-api 访问 R2 最多用 30 秒，而且浏览器走了也会做完。这里要比它长，否则一次
+ * 成功会被报成失败。
  */
-const UPLOAD_TIMEOUT_MS = 30_000;
+const IMAGE_TIMEOUT_MS = 35_000;
 
 /**
  * 本站先挡一次大小。
@@ -53,6 +52,7 @@ export const DELETE = async (context: APIContext) => {
   return relay(
     await callApi(context, `${UPSTREAM_PATH}?key=${key}`, {
       method: "DELETE",
+      timeoutMs: IMAGE_TIMEOUT_MS,
     }),
   );
 };
@@ -87,7 +87,7 @@ export const POST = async (context: APIContext) => {
       contentType:
         context.request.headers.get("content-type") ??
         "application/octet-stream",
-      timeoutMs: UPLOAD_TIMEOUT_MS,
+      timeoutMs: IMAGE_TIMEOUT_MS,
     }),
   );
 };

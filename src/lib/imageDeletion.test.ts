@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { LOCALES, createTranslator, getMessages } from "./i18n";
 import {
   deletableKeys,
+  deletedImageKey,
   deleteImages,
   deletionPlan,
+  deletionUnconfirmed,
   imageKey,
 } from "./imageDeletion";
 
@@ -91,4 +94,37 @@ test("deleteImages tries every key and reports the ones that failed", async () =
   );
   expect(sent).toEqual([key("a"), key("b"), key("c")]);
   expect(failed).toEqual([{ key: key("b"), error: refusal }]);
+});
+
+test("deletionUnconfirmed is true only when can-api gave no answer", () => {
+  for (const error of [
+    new TypeError("Failed to fetch"),
+    undefined,
+    { error: "upstream_unreachable", message: "上游没有响应。" },
+    { error: "504", message: "" },
+  ]) {
+    expect(deletionUnconfirmed(error)).toBe(true);
+  }
+  for (const error of [
+    { error: "image_in_use", message: "" },
+    { error: "delete_failed", message: "refused" },
+    { error: "Too many requests. Please wait a while.", message: "" },
+  ]) {
+    expect(deletionUnconfirmed(error)).toBe(false);
+  }
+});
+
+test("a deleted picture has its own message in the editor and in the list", () => {
+  const error = { error: "image_deleted", message: "upstream text" };
+  expect(deletedImageKey(error, true)).toBe("admin.questions.imageGone");
+  expect(deletedImageKey(error, false)).toBe("admin.questions.imageGoneList");
+  expect(deletedImageKey({ error: "image_in_use" }, true)).toBeNull();
+  expect(deletedImageKey(new TypeError("x"), true)).toBeNull();
+  for (const locale of LOCALES) {
+    const t = createTranslator(getMessages(locale));
+    for (const editing of [true, false]) {
+      const key = deletedImageKey(error, editing)!;
+      expect(t(key)).not.toBe(key);
+    }
+  }
 });

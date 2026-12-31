@@ -1,7 +1,7 @@
 import type { APIContext } from "astro";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 
-import { DELETE } from "@/pages/api/v1/admin/images";
+import { DELETE, POST } from "@/pages/api/v1/admin/images";
 import { LIMITS, clear } from "./rateLimit";
 
 /** 测试不放在 `src/pages/` 下：那里每个 `.ts` 都是路由。 */
@@ -106,4 +106,22 @@ test("DELETE stops at the admin rate limit", async () => {
   const response = await DELETE(context(`?key=${KEY}`));
   expect(response.status).toBe(429);
   expect(calls).toHaveLength(LIMITS.admin.limit);
+});
+
+test("image writes wait longer than the 30 seconds can-api may take", async () => {
+  stub(200, {});
+  const timeout = spyOn(AbortSignal, "timeout");
+  try {
+    await DELETE(context(`?key=${KEY}`));
+    const upload = context("");
+    upload.request = new Request(upload.url, {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      body: "x",
+    });
+    await POST(upload);
+    expect(timeout.mock.calls).toEqual([[35_000], [35_000]]);
+  } finally {
+    timeout.mockRestore();
+  }
 });
