@@ -1,26 +1,30 @@
 <script setup lang="ts">
 /**
- * 一个配图位：选文件、上传、预览、移除。
+ * 一个配图位：选文件、上传、预览、移除、永久删除。
  *
  * 题干用一个，每个选项各用一个，所以它是组件而不是写在编辑器里的一段 markup。
  *
  * ## 上传和保存是两步，这是有意的
  *
  * 选完文件立刻上传，拿回一个 cdn.ceruleanavi.net 的地址，**但那时候题还没保存**。
- * 于是有两种「白花的」情况：上传完不点保存，或者上传完把图换掉。两种都会在桶里
+ * 于是有两种「白花的」情况：上传完不点保存，或者上传完把图移除。两种都会在桶里
  * 留一个没人引用的对象。
  *
  * 那是故意选的一头。另一头是「保存的时候才上传」—— 那意味着这个组件要一直攥着
  * 一个 File 对象、编辑器的保存要变成两段式、而中间任何一步失败都会让人对着一个
- * 保存了一半的表单。一个孤儿对象几十 KB，上游也从不删除任何对象（正在作答的卷
- * 子可能还引着它），所以这笔交易是划算的。
+ * 保存了一半的表单。
+ *
+ * ## 移除和永久删除
+ *
+ * 「移除」只把图从题上拿掉，文件留在桶里。「永久删除」只发一个 `delete` 事件：
+ * 确认、什么时候删、能不能删都由编辑器决定。
  *
  * ## 为什么不预览成 data: URL
  *
  * 上传成功之后预览的就是**真实的那个 URL**，不是本地的 blob。这样「图传上去了
  * 但 CDN 域名配错了」当场就看得见，而不是等考生打开卷子才发现一片裂图。
  */
-import { ref } from "vue";
+import { nextTick, ref, watch } from "vue";
 
 import { Button, Icon } from "@jianyuelab-org/can-ui";
 
@@ -32,6 +36,12 @@ const props = withDefaults(
     label: string;
     /** 移除按钮的无障碍名字。 */
     removeLabel: string;
+    /** 永久删除按钮上的字。空表示这张图不能永久删除，不画按钮。 */
+    deleteLabel?: string;
+    /** 永久删除按钮的无障碍名字，指明是哪一张图。 */
+    deleteName?: string;
+    /** 保存进行中：不许换图，也不许删图。 */
+    disabled?: boolean;
     /** 「上传中…」。 */
     uploadingLabel: string;
     /** 预览图的 alt。 */
@@ -41,17 +51,32 @@ const props = withDefaults(
     /** 小一号：选项行里用，题干下面不用。 */
     compact?: boolean;
   }>(),
-  { compact: false },
+  { compact: false, deleteLabel: "", deleteName: "", disabled: false },
 );
 
 const emit = defineEmits<{
   "update:modelValue": [string];
+  /** 点了永久删除。 */
+  delete: [];
   /** 上传失败时把话递给编辑器去显示，这个组件自己不画整块的错误框。 */
   error: [string];
 }>();
 
 const input = ref<HTMLInputElement | null>(null);
 const uploading = ref(false);
+const uploadButton = ref<InstanceType<typeof Button> | null>(null);
+
+// 图没了，刚点过的按钮也跟着没了。焦点接到上传按钮上，别掉回页面开头。
+watch(
+  () => props.modelValue,
+  async (now, before) => {
+    if (now || !before) return;
+    await nextTick();
+    if (document.activeElement === document.body) {
+      (uploadButton.value?.$el as HTMLElement | undefined)?.focus();
+    }
+  },
+);
 
 function choose() {
   input.value?.click();
@@ -116,7 +141,7 @@ async function upload(event: Event) {
       @change="upload"
     />
 
-    <div v-if="modelValue" class="flex items-start gap-2">
+    <div v-if="modelValue" class="flex flex-wrap items-start gap-2">
       <img
         :src="modelValue"
         :alt="alt"
@@ -130,17 +155,31 @@ async function upload(event: Event) {
         class="rounded-control p-1.5 text-faint hover:bg-surface-sunken hover:text-ink"
         :aria-label="removeLabel"
         :title="removeLabel"
+        :disabled="disabled"
         @click="emit('update:modelValue', '')"
       >
         <Icon name="xMark" class="size-4" />
       </button>
+      <Button
+        v-if="deleteLabel"
+        variant="ghost"
+        size="sm"
+        class="text-danger-fg"
+        :label="deleteName || deleteLabel"
+        :disabled="disabled"
+        @click="emit('delete')"
+      >
+        {{ deleteLabel }}
+      </Button>
     </div>
 
     <Button
       v-else
+      ref="uploadButton"
       variant="ghost"
       :size="compact ? 'sm' : 'sm'"
       :loading="uploading"
+      :disabled="disabled"
       @click="choose"
     >
       <template #icon><Icon name="photo" class="size-4" /></template>

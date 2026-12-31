@@ -129,16 +129,23 @@ R2 里。三件事值得先知道：
 
 **这个站点没有 R2 凭据。** `/api/v1/admin/images` 只是把 body 原样转给
 can-api 的 `/api/v1/super/exam/images`，谁能传、什么算图片、多大算太大全在那边
-判。这边先挡一次 4MB 只是为了不让一个 200MB 的请求完整流进这个进程的内存 ——
-**不是**校验，上游那一次才算数。
+判，位置等元数据也在那边去掉。这边先挡一次 4MB 只是为了不让一个 200MB 的请求完
+整流进这个进程的内存 —— **不是**校验，上游那一次才算数。
 
 **上传和保存是两步。** 选完文件当场就传，拿回地址填进草稿；点保存才写进题里。于
-是传了不保存、或者传了又换掉，桶里会留一个没人引的对象。这是有意选的一头：另一
+是传了不保存、或者传了又移除，桶里会留一个没人引的对象。这是有意选的一头：另一
 头要把 File 攥到保存时再传，而那意味着保存变成两段式，中间失败就是一个存了一半
 的表单。
 
-**上游从不删除任何对象。** 换图写新键，旧的留着 —— 一张正在被人作答的卷子，
-layout 里记着题号，题上的图删掉了那张卷子就成了半张。孤儿对象花的是几 KB。
+**「移除」和「永久删除」是两件事。** 移除只把图从题上拿掉，对象留着。永久删除走
+`DELETE /api/v1/admin/images?key=…`，只转发 `key`。上游不删还有题或选项在用的图
+（409 `image_in_use`），所以编辑器分两种情况，规则在 `src/lib/imageDeletion.ts`：
+
+- 没存进题里的图：确认后当场删，成功了才从草稿里拿掉。
+- 存在题上的图：先从草稿里拿掉并排队，题保存成功后才删。取消编辑就不删。
+
+保存成功但图没删掉时，页面说「题目已保存，但图片没有删除」并给重试，不算保存失
+败。以往的成绩记录里可能还引着删掉的图，文字仍在。
 
 配图的 `alt` 有一条规矩：**题干的图 alt 写「第 N 题的配图」，不写图里有什么** ——
 图里有什么正是题目在问的东西，替读屏软件说出来等于把题做了。选项的图 alt 就是选
@@ -158,7 +165,7 @@ layout 里记着题号，题上的图删掉了那张卷子就成了半张。孤�
 | `POST /api/v1/sit/{slug}`                          | `POST /api/v1/pilot/exam/papers/{slug}/sit` |
 | `GET·POST /api/v1/sittings/{token}`                | `…/pilot/exam/sittings/{token}`             |
 | `/api/v1/admin/**`                                 | `/api/v1/super/exam/**`（WithSuper）        |
-| `POST /api/v1/admin/images`                        | `POST /api/v1/super/exam/images`            |
+| `POST·DELETE /api/v1/admin/images`                 | `POST·DELETE /api/v1/super/exam/images`     |
 | `GET /api/v1/session`、`POST /api/v1/auth/signout` | `…/auth/session`、`…/auth/signout`          |
 | `/api/v1/notifications/**`（通知铃）               | `/api/v1/notifications/**`                  |
 | `GET /health`（外部监控，不缓存、不鉴权）          | `GET /health`（10 秒缓存，失败 503）        |

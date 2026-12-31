@@ -6,7 +6,7 @@ import { LIMITS, clientIp, enforce } from "@/server/rateLimit";
 import { callApi, relay } from "@/server/upstream";
 
 /**
- * 题库配图上传。body 就是图片本身，不是 multipart。
+ * 题库配图的上传和永久删除。上传的 body 就是图片本身，不是 multipart。
  *
  * 这条路和这个仓库里其他每一条一样，**一次判断都不做**：谁能上传、什么格式算
  * 图片、多大算太大，全在 can-api 里判，这边只把字节转过去、把状态码抄回来。这
@@ -41,6 +41,21 @@ const MAX_BYTES = 4 * 1024 * 1024;
 
 /** 上限的说法。和 `server/body.ts` 的默认那句不一样，因为这条路上的人在传图。 */
 const TOO_LARGE = "图片太大了，上限是 4 MB。";
+
+/** 永久删除一张图。只转发 `key`；键合不合法、图还有没有题在用，都由上游判。 */
+export const DELETE = async (context: APIContext) => {
+  if (crossOrigin(context)) return forbidden();
+
+  const limited = enforce([[`admin:ip:${clientIp(context)}`, LIMITS.admin]]);
+  if (limited) return limited;
+
+  const key = encodeURIComponent(context.url.searchParams.get("key") ?? "");
+  return relay(
+    await callApi(context, `${UPSTREAM_PATH}?key=${key}`, {
+      method: "DELETE",
+    }),
+  );
+};
 
 export const POST = async (context: APIContext) => {
   if (crossOrigin(context)) return forbidden();

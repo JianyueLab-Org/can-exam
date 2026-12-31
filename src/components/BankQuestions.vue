@@ -33,9 +33,13 @@
  * ## 图片是先传后存的
  *
  * 选完文件当场就上传到 R2，拿回一个 cdn 地址填进草稿；点保存才把地址写进题里。
- * 所以传了图不保存、或者传了又换掉，桶里会留一个没人引的对象。上游从不删除任何
- * 对象（正在作答的卷子可能还引着它），孤儿就一直留着 —— 几十 KB 换一个不会存到
- * 一半的表单，这笔账是划算的。
+ * 所以传了图不保存、或者传了又移除，桶里会留一个没人引的对象 —— 几十 KB 换一个
+ * 不会存到一半的表单，这笔账是划算的。
+ *
+ * ## 永久删除图片
+ *
+ * 上游不删还存在题上的图。所以没存过的图确认后当场删；存在题上的先从草稿里拿掉、
+ * 排进队列，保存成功后才删，取消编辑就清空队列。规则在 `lib/imageDeletion.ts`。
  *
  * ## 排序为什么只是这一页的事
  *
@@ -44,7 +48,7 @@
  * 做成纯客户端的：没有写库、没有选项 id 变动、代价为零。想调考生看到的题序是做
  * 不到的，那正是设计。
  */
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 
 import {
   AlertBox,
@@ -69,8 +73,16 @@ import {
   type AdminQuestion,
   type QuestionDraft,
 } from "@/lib/admin";
-import { api } from "@/lib/exams";
+import { api, type ApiError } from "@/lib/exams";
 import { createTranslator } from "@/lib/i18n";
+import {
+  deletableKeys,
+  deleteImages,
+  deletionPlan,
+  imageKey,
+  type DeletionPlan,
+  type FailedDeletion,
+} from "@/lib/imageDeletion";
 
 const props = defineProps<{
   messages: Record<string, unknown>;
@@ -362,6 +374,127 @@ const previewOptions = computed(() => {
   return shown;
 });
 
+/* ------------------------------------------------------------------ *
+ * 永久删除图片
+ * ------------------------------------------------------------------ */
+
+/** 保存成功后要删的对象键。 */
+const imageQueue = ref<string[]>([]);
+const queuedImages = computed(() =>
+  deletableKeys(imageQueue.value, draft.value),
+);
+
+/** 正在确认删除的那张图。`option` 是选项序号，null 表示题干。 */
+const imageTarget = ref<{
+  option: number | null;
+  url: string;
+  key: string;
+  plan: DeletionPlan;
+} | null>(null);
+const imageBusy = ref(false);
+const imageError = ref<string | null>(null);
+const imageConfirm = ref<InstanceType<typeof Button> | null>(null);
+
+/** 题已保存、但没删掉的图。和 `error` 分开：它不是保存失败。 */
+const undeleted = ref<FailedDeletion[]>([]);
+const undeletedBox = ref<HTMLElement | null>(null);
+const retryButton = ref<InstanceType<typeof Button> | null>(null);
+const retrying = ref(false);
+/** 换一次就重画提示框：原因没变时，读屏软件也要再念一遍。 */
+const retries = ref(0);
+const undeletedReasons = computed(() => [
+  ...new Set(undeleted.value.map((item) => describeImage(item.error))),
+]);
+/** 保存后焦点回到的地方，重试成功时还给它。 */
+let savedFocus: HTMLElement | null = null;
+
+const deleteLabelFor = (url: string) =>
+  imageKey(url) ? t("admin.questions.imageDelete") : "";
+
+const sendImageDelete = (key: string) =>
+  api(`/api/v1/admin/images?key=${encodeURIComponent(key)}`, {
+    method: "DELETE",
+  });
+
+function askDeleteImage(option: number | null) {
+  const url =
+    option === null
+      ? draft.value.imageUrl
+      : draft.value.options[option].imageUrl;
+  const key = imageKey(url);
+  if (!key) return;
+  imageError.value = null;
+  imageTarget.value = {
+    option,
+    url,
+    key,
+    plan: deletionPlan(key, draft.value, editingQuestion.value),
+  };
+}
+
+function cancelDeleteImage() {
+  if (!imageBusy.value) imageTarget.value = null;
+}
+
+async function confirmDeleteImage() {
+  const target = imageTarget.value;
+  if (!target || imageBusy.value) return;
+
+  if (target.plan === "now") {
+    imageBusy.value = true;
+    imageError.value = null;
+    try {
+      await sendImageDelete(target.key);
+    } catch (err) {
+      imageError.value = describeImage(err);
+    }
+    imageBusy.value = false;
+    if (imageError.value) {
+      // 按钮转圈时是 disabled，焦点已经丢了。
+      await nextTick();
+      (imageConfirm.value?.$el as HTMLElement | undefined)?.focus();
+      return;
+    }
+  } else {
+    imageQueue.value = [...imageQueue.value, target.key];
+  }
+
+  if (target.option === null) draft.value.imageUrl = "";
+  else setOptionImage(target.option, "");
+  imageTarget.value = null;
+}
+
+/** 题已经保存。没删掉的留在页面上，等人重试。 */
+async function retryUndeleted() {
+  retrying.value = true;
+  const tried = undeleted.value;
+  const failed = await deleteImages(
+    tried.map((item) => item.key),
+    sendImageDelete,
+  );
+  // 重试期间别的题也可能存出新的失败，只替换这一批。
+  undeleted.value = [
+    ...failed,
+    ...undeleted.value.filter((item) => !tried.includes(item)),
+  ];
+  retrying.value = false;
+  retries.value++;
+  if (!failed.length) flash(t("admin.questions.imageDeleted"));
+  await nextTick();
+  if (undeleted.value.length) {
+    (retryButton.value?.$el as HTMLElement | undefined)?.focus();
+  } else if (savedFocus?.isConnected) savedFocus.focus();
+}
+
+function describeImage(err: unknown): string {
+  const { error: code, message } = (err ?? {}) as Partial<ApiError>;
+  if (code === "image_in_use") return t("admin.questions.imageInUse");
+  // 没有错误码的是网络异常，它的 message 是浏览器的英文。
+  return code && message
+    ? describe(err)
+    : t("admin.questions.imageDeleteFailed");
+}
+
 const draftIssue = computed(() => {
   const problem = draftProblem(draft.value);
   if (!problem) return null;
@@ -385,6 +518,8 @@ async function save() {
   saving.value = true;
   error.value = null;
 
+  // 和 body 同一时刻定下来：保存途中再改草稿，不该影响这一次删哪些图。
+  const keys = queuedImages.value;
   const body = {
     prompt: draft.value.prompt.trim(),
     category: draft.value.category.trim(),
@@ -416,8 +551,23 @@ async function save() {
       });
     }
     await reload();
+
+    const failed = await deleteImages(keys, sendImageDelete);
     editorOpen.value = false;
-    flash(t("admin.questions.saved"));
+    if (!failed.length) {
+      flash(
+        t(
+          keys.length
+            ? "admin.questions.savedImageDeleted"
+            : "admin.questions.saved",
+        ),
+      );
+      return;
+    }
+    undeleted.value = [...undeleted.value, ...failed];
+    await nextTick();
+    savedFocus = document.activeElement as HTMLElement | null;
+    undeletedBox.value?.scrollIntoView({ block: "center" });
   } catch (err) {
     error.value = describe(err);
   } finally {
@@ -464,9 +614,8 @@ async function duplicate(question: AdminQuestion) {
         category: question.category,
         explanation: question.explanation,
         multiple: question.multiple,
-        // 副本和原题指向**同一张图**。复制一份对象出来也可以，但那要么在上游加
-        // 一条复制路由、要么把图拉下来再传一遍，换来的只是「删掉原题的图不影响
-        // 副本」—— 而上游从不删除任何对象，那件事本来就不会发生。
+        // 副本和原题指向**同一张图**。还有一道题在用时，上游拒绝删除它（409
+        // `image_in_use`），所以在原题里永久删除不会弄坏副本。
         imageUrl: question.imageUrl,
         // 副本默认**停用**：它标题里带着「副本」，直接进抽题池等于把一道半成品
         // 发给考生。
@@ -547,9 +696,17 @@ function describe(err: unknown): string {
   return message || t("frame.error");
 }
 
-// 关掉编辑框就把错误一起收走，否则下次打开还挂着上一次的红字。
+/** 保存进行中不许关：那时候关掉，分不清排队的图该不该删。 */
+function setEditorOpen(open: boolean) {
+  if (!saving.value) editorOpen.value = open;
+}
+
+// 关掉编辑框就把错误和待删的图一起收走，否则会带进下一次编辑。
 watch(editorOpen, (open) => {
-  if (!open) error.value = null;
+  if (open) return;
+  error.value = null;
+  imageQueue.value = [];
+  imageTarget.value = null;
 });
 </script>
 
@@ -619,6 +776,28 @@ watch(editorOpen, (open) => {
       <AlertBox v-if="notice" variant="success" class="mb-4">
         {{ notice }}
       </AlertBox>
+      <div v-if="undeleted.length" ref="undeletedBox" class="mb-4">
+        <AlertBox
+          :key="retries"
+          variant="danger"
+          :title="t('admin.questions.savedImageKept')"
+          dismissible
+          :messages="{ dismiss: t('frame.dismiss') }"
+          @dismiss="undeleted = []"
+        >
+          <p v-for="reason in undeletedReasons" :key="reason">{{ reason }}</p>
+          <Button
+            ref="retryButton"
+            variant="secondary"
+            size="sm"
+            class="mt-2"
+            :loading="retrying"
+            @click="retryUndeleted"
+          >
+            {{ t("frame.retry") }}
+          </Button>
+        </AlertBox>
+      </div>
 
       <!-- 筛选条。宽屏上粘在顶栏下面：一份五十题的卷子滚到一半想换个筛选，不该
            先滚回去。窄屏上它有半屏高，粘住就只剩半屏看题，所以不粘。 -->
@@ -840,7 +1019,7 @@ watch(editorOpen, (open) => {
     <!-- 编辑器做成对话框而不是就地展开：一份五十题的卷子里就地展开的表单，人滚
          两下就找不到自己在改哪一道了。 -->
     <Dialog
-      v-model:open="editorOpen"
+      :open="editorOpen"
       :title="
         editingId
           ? t('admin.questions.editTitle')
@@ -848,6 +1027,7 @@ watch(editorOpen, (open) => {
       "
       :close-label="t('admin.paper.cancel')"
       size="lg"
+      @update:open="setEditorOpen"
     >
       <div class="space-y-4">
         <AlertBox v-if="error" variant="danger">{{ error }}</AlertBox>
@@ -878,10 +1058,14 @@ watch(editorOpen, (open) => {
             :model-value="draft.imageUrl"
             :label="t('admin.questions.imageAdd')"
             :remove-label="t('admin.questions.imageRemove')"
+            :delete-label="deleteLabelFor(draft.imageUrl)"
+            :delete-name="t('admin.questions.imageDeleteQuestion')"
+            :disabled="saving"
             :uploading-label="t('admin.questions.imageUploading')"
             :alt="t('admin.questions.figureAlt')"
             :fallback-error="t('admin.questions.imageFailed')"
             @update:model-value="(value: string) => (draft.imageUrl = value)"
+            @delete="askDeleteImage(null)"
             @error="(message: string) => (error = message)"
           />
           <p class="mt-1 text-xs text-muted">
@@ -990,12 +1174,20 @@ watch(editorOpen, (open) => {
                   :model-value="option.imageUrl"
                   :label="t('admin.questions.imageAdd')"
                   :remove-label="t('admin.questions.imageRemove')"
+                  :delete-label="deleteLabelFor(option.imageUrl)"
+                  :delete-name="
+                    t('admin.questions.imageDeleteOption', {
+                      number: index + 1,
+                    })
+                  "
+                  :disabled="saving"
                   :uploading-label="t('admin.questions.imageUploading')"
                   :alt="option.label"
                   :fallback-error="t('admin.questions.imageFailed')"
                   @update:model-value="
                     (value: string) => setOptionImage(index, value)
                   "
+                  @delete="askDeleteImage(index)"
                   @error="(message: string) => (error = message)"
                 />
               </div>
@@ -1107,14 +1299,75 @@ watch(editorOpen, (open) => {
       </div>
 
       <template #footer>
-        <p v-if="draftIssue" class="mr-auto text-xs text-warning-fg">
-          {{ draftIssue }}
-        </p>
-        <Button variant="ghost" @click="editorOpen = false">
+        <!-- 放在页脚：选项的图在很下面，提示写在表单里会滚到看不见。 -->
+        <div class="mr-auto space-y-1 text-xs text-warning-fg">
+          <p v-if="draftIssue">{{ draftIssue }}</p>
+          <p role="status">
+            {{ queuedImages.length ? t("admin.questions.imageQueued") : "" }}
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          :disabled="saving"
+          @click="setEditorOpen(false)"
+        >
           {{ t("admin.paper.cancel") }}
         </Button>
         <Button :loading="saving" :disabled="!!draftIssue" @click="save">
           {{ saving ? t("admin.paper.saving") : t("admin.questions.save") }}
+        </Button>
+      </template>
+    </Dialog>
+
+    <!-- 永久删除图片的确认。写在编辑框后面，才会叠在它上面。 -->
+    <Dialog
+      :open="!!imageTarget"
+      :title="t('admin.questions.imageDeleteTitle')"
+      :close-label="t('admin.paper.cancel')"
+      size="sm"
+      @update:open="cancelDeleteImage"
+    >
+      <template v-if="imageTarget">
+        <AlertBox v-if="imageError" variant="danger" class="mb-3">
+          {{ imageError }}
+        </AlertBox>
+        <img
+          :src="imageTarget.url"
+          :alt="
+            imageTarget.option === null
+              ? t('admin.questions.figureAlt')
+              : draft.options[imageTarget.option]?.label
+          "
+          class="mb-3 max-h-32 max-w-full rounded-control border border-subtle object-contain"
+        />
+        <p class="text-sm text-ink">
+          {{ t("admin.questions.imageDeleteConfirm") }}
+        </p>
+        <p v-if="imageTarget.plan !== 'now'" class="mt-2 text-sm text-muted">
+          {{
+            t(
+              imageTarget.plan === "shared"
+                ? "admin.questions.imageDeleteShared"
+                : "admin.questions.imageDeleteOnSave",
+            )
+          }}
+        </p>
+      </template>
+      <template #footer>
+        <Button
+          variant="ghost"
+          :disabled="imageBusy"
+          @click="cancelDeleteImage"
+        >
+          {{ t("admin.paper.cancel") }}
+        </Button>
+        <Button
+          ref="imageConfirm"
+          variant="danger"
+          :loading="imageBusy"
+          @click="confirmDeleteImage"
+        >
+          {{ t("admin.questions.imageDelete") }}
         </Button>
       </template>
     </Dialog>
