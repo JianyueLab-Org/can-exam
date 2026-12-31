@@ -292,6 +292,7 @@
       "imageDeleted": "圖片已刪除",
       "imageDeleteFailed": "圖片刪除失敗。",
       "imageInUse": "還有其他題目或選項在用這張圖片，沒有刪除。",
+      "savedNotReloaded": "題目已儲存，但清單沒有重新整理。請重新開啟頁面。",
       "savedImageDeleted": "已儲存，圖片已刪除",
       "imageDeleteUnconfirmed": "無法確認圖片是否已刪除，可以放心重試。",
       "savedImageUnconfirmed": "題目已儲存，但無法確認圖片是否已刪除",

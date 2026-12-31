@@ -559,10 +559,17 @@ async function save() {
         body,
       });
     }
-    await reload();
 
+    // 题已经存好。删图不等列表刷新：刷新失败也不能丢掉已经确认的删除。
     const failed = await deleteImages(keys, sendImageDelete);
     editorOpen.value = false;
+    // 等关闭时的清理跑完，下面写的 error 才留得住。
+    await nextTick();
+    try {
+      await reload();
+    } catch {
+      error.value = t("admin.questions.savedNotReloaded");
+    }
     if (!failed.length) {
       flash(
         t(

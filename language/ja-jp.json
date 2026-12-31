@@ -292,6 +292,7 @@
       "imageDeleted": "画像を削除しました",
       "imageDeleteFailed": "画像を削除できませんでした。",
       "imageInUse": "この画像は別の問題または選択肢で使われているため、削除されませんでした。",
+      "savedNotReloaded": "問題は保存されましたが、一覧を更新できませんでした。ページを再読み込みしてください。",
       "savedImageDeleted": "保存し、画像を削除しました",
       "imageDeleteUnconfirmed": "画像が削除されたか確認できませんでした。もう一度試しても問題ありません。",
       "savedImageUnconfirmed": "問題は保存されましたが、画像が削除されたか確認できませんでした",

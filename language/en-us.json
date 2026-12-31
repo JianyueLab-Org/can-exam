@@ -292,6 +292,7 @@
       "imageDeleted": "Image deleted",
       "imageDeleteFailed": "The image could not be deleted.",
       "imageInUse": "Another question or option still uses this image, so it was not deleted.",
+      "savedNotReloaded": "The question was saved, but the list was not refreshed. Reload the page.",
       "savedImageDeleted": "Saved, and the image was deleted",
       "imageDeleteUnconfirmed": "Could not confirm that the image was deleted. You can safely try again.",
       "savedImageUnconfirmed": "The question was saved, but the image deletion could not be confirmed",
